@@ -10,6 +10,30 @@ interface ConfigRouteOpts {
   onConnectorsChange?: () => Promise<void>
 }
 
+/** Mask a secret string: show last 4 chars, prefix with "****" */
+function maskSecret(value: string): string {
+  if (value.length <= 4) return '****'
+  return '****' + value.slice(-4)
+}
+
+/** Field names that contain sensitive values. */
+const SENSITIVE_FIELD = /key|secret|password|token/i
+
+/** Recursively mask sensitive string fields in a config object. */
+function maskConfigSecrets<T>(obj: T): T {
+  if (obj === null || obj === undefined || typeof obj !== 'object') return obj
+  if (Array.isArray(obj)) return obj.map((item) => maskConfigSecrets(item)) as unknown as T
+  const result = { ...obj } as Record<string, unknown>
+  for (const [k, v] of Object.entries(result)) {
+    if (typeof v === 'string' && v.length > 0 && SENSITIVE_FIELD.test(k)) {
+      result[k] = maskSecret(v)
+    } else if (v && typeof v === 'object') {
+      result[k] = maskConfigSecrets(v)
+    }
+  }
+  return result as T
+}
+
 /** Config routes: GET /, PUT /:section, profile CRUD, api-keys */
 export function createConfigRoutes(opts?: ConfigRouteOpts) {
   const app = new Hono()
@@ -17,21 +41,21 @@ export function createConfigRoutes(opts?: ConfigRouteOpts) {
   app.get('/', async (c) => {
     try {
       const config = await loadConfig()
-      return c.json(config)
+      return c.json(maskConfigSecrets(config))
     } catch (err) {
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to load config' }, 500)
     }
   })
 
   // ==================== Profile CRUD ====================
 
-  /** GET /profiles — list all profiles */
+  /** GET /profiles — list all profiles (secrets masked) */
   app.get('/profiles', async (c) => {
     try {
       const config = await readAIProviderConfig()
-      return c.json({ profiles: config.profiles, activeProfile: config.activeProfile })
+      return c.json({ profiles: maskConfigSecrets(config.profiles), activeProfile: config.activeProfile })
     } catch (err) {
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to read profiles' }, 500)
     }
   })
 
@@ -53,7 +77,7 @@ export function createConfigRoutes(opts?: ConfigRouteOpts) {
       if (err instanceof Error && err.name === 'ZodError') {
         return c.json({ error: 'Validation failed', details: JSON.parse(err.message) }, 400)
       }
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to create profile' }, 500)
     }
   })
 
@@ -69,7 +93,7 @@ export function createConfigRoutes(opts?: ConfigRouteOpts) {
       if (err instanceof Error && err.name === 'ZodError') {
         return c.json({ error: 'Validation failed', details: JSON.parse(err.message) }, 400)
       }
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to update profile' }, 500)
     }
   })
 
@@ -80,7 +104,8 @@ export function createConfigRoutes(opts?: ConfigRouteOpts) {
       await deleteProfile(slug)
       return c.json({ success: true })
     } catch (err) {
-      return c.json({ error: String(err) }, 400)
+      const msg = err instanceof Error ? err.message : 'Failed to delete profile'
+      return c.json({ error: msg }, 400)
     }
   })
 
@@ -91,7 +116,8 @@ export function createConfigRoutes(opts?: ConfigRouteOpts) {
       await setActiveProfile(slug)
       return c.json({ activeProfile: slug })
     } catch (err) {
-      return c.json({ error: String(err) }, 400)
+      const msg = err instanceof Error ? err.message : 'Failed to set active profile'
+      return c.json({ error: msg }, 400)
     }
   })
 
@@ -104,7 +130,7 @@ export function createConfigRoutes(opts?: ConfigRouteOpts) {
       await writeApiKeys(body)
       return c.json({ success: true })
     } catch (err) {
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to update API keys' }, 500)
     }
   })
 
@@ -117,7 +143,7 @@ export function createConfigRoutes(opts?: ConfigRouteOpts) {
         google: !!config.apiKeys.google,
       })
     } catch (err) {
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to read API key status' }, 500)
     }
   })
 
@@ -140,7 +166,7 @@ export function createConfigRoutes(opts?: ConfigRouteOpts) {
       if (err instanceof Error && err.name === 'ZodError') {
         return c.json({ error: 'Validation failed', details: JSON.parse(err.message) }, 400)
       }
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to update config' }, 500)
     }
   })
 

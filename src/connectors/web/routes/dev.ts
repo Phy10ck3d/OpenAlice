@@ -57,7 +57,7 @@ export function createDevRoutes(connectorCenter: ConnectorCenter) {
       const result = await connectorCenter.notify(body.text, opts)
       return c.json(result)
     } catch (err) {
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to send message' }, 500)
     }
   })
 

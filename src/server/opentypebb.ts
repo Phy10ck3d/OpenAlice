@@ -26,7 +26,16 @@ export class OpenBBServerPlugin implements Plugin {
     const executor = createExecutor()
 
     const app = new Hono()
-    app.use(cors())
+    app.use(cors({
+      origin: (origin) => {
+        if (!origin) return origin
+        try {
+          const url = new URL(origin)
+          if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') return origin
+        } catch { /* invalid origin */ }
+        return null
+      },
+    }))
     app.get('/api/v1/health', (c) => c.json({ status: 'ok' }))
 
     const rootRouter = loadAllRouters()
@@ -53,7 +62,16 @@ export function startEmbeddedOpenBBServer(port: number): void {
   const executor = createExecutor()
 
   const app = new Hono()
-  app.use(cors())
+  app.use(cors({
+    origin: (origin) => {
+      if (!origin) return origin
+      try {
+        const url = new URL(origin)
+        if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') return origin
+      } catch { /* invalid origin */ }
+      return null
+    },
+  }))
   app.get('/api/v1/health', (c) => c.json({ status: 'ok' }))
 
   const rootRouter = loadAllRouters()

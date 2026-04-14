@@ -75,7 +75,7 @@ export function createTradingConfigRoutes(ctx: EngineContext) {
       const maskedAccounts = accounts.map((a) => maskSecrets({ ...a }))
       return c.json({ accounts: maskedAccounts })
     } catch (err) {
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to read accounts config' }, 500)
     }
   })
 
@@ -122,7 +122,7 @@ export function createTradingConfigRoutes(ctx: EngineContext) {
       if (err instanceof Error && err.name === 'ZodError') {
         return c.json({ error: 'Validation failed', details: JSON.parse(err.message) }, 400)
       }
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to update account' }, 500)
     }
   })
 
@@ -139,7 +139,7 @@ export function createTradingConfigRoutes(ctx: EngineContext) {
       await ctx.accountManager.removeAccount(id)
       return c.json({ success: true })
     } catch (err) {
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to delete account' }, 500)
     }
   })
 

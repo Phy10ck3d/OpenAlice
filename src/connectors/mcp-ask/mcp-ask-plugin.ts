@@ -37,6 +37,10 @@ export class McpAskPlugin implements Plugin {
   constructor(private config: McpAskConfig) {}
 
   private async getSession(sessionId: string): Promise<SessionStore> {
+    // Validate sessionId to prevent path traversal — only allow safe characters
+    if (!/^[a-zA-Z0-9_-]+$/.test(sessionId)) {
+      throw new Error('Invalid sessionId: only alphanumeric, hyphens, and underscores allowed')
+    }
     let session = this.sessions.get(sessionId)
     if (!session) {
       session = new SessionStore(`${SESSION_PREFIX}__${sessionId}`)

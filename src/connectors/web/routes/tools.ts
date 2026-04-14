@@ -15,7 +15,7 @@ export function createToolsRoutes(toolCenter: ToolCenter) {
       const { disabled } = await readToolsConfig()
       return c.json({ inventory, disabled })
     } catch (err) {
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to read tools config' }, 500)
     }
   })
 
@@ -29,7 +29,7 @@ export function createToolsRoutes(toolCenter: ToolCenter) {
       if (err instanceof Error && err.name === 'ZodError') {
         return c.json({ error: 'Validation failed', details: JSON.parse(err.message) }, 400)
       }
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to update tools config' }, 500)
     }
   })
 
@@ -67,7 +67,7 @@ export function createToolsRoutes(toolCenter: ToolCenter) {
     try {
       validated = await schema.parseAsync(rawInput)
     } catch (err) {
-      return c.json({ error: 'Validation failed', details: String(err) }, 400)
+      return c.json({ error: 'Validation failed' }, 400)
     }
 
     const execute = wrapToolExecute(tool)

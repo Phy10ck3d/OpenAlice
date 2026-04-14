@@ -1,7 +1,9 @@
 /**
  * Safe mathematical expression evaluation
  *
- * Only allows numbers and basic operators, preventing code injection
+ * Only allows numbers and basic operators, preventing code injection.
+ * Uses Function constructor instead of eval() to avoid direct code execution
+ * in the caller's scope.
  */
 export function calculate(expression: string): number {
   try {
@@ -12,8 +14,11 @@ export function calculate(expression: string): number {
       );
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-    const result = eval(expression);
+    // Use Function constructor instead of eval() — runs in global scope
+    // without access to local variables, reducing injection surface.
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    const fn = new Function(`"use strict"; return (${expression});`) as () => unknown;
+    const result = fn();
     if (typeof result !== 'number' || !isFinite(result)) {
       throw new Error('Invalid calculation result');
     }

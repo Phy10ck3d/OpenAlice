@@ -21,7 +21,7 @@ export function createPersonaRoutes() {
         } catch { /* default also missing */ }
         return c.json({ content: '', path: PERSONA_FILE })
       }
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to read persona' }, 500)
     }
   })
 
@@ -32,7 +32,7 @@ export function createPersonaRoutes() {
       await writeFile(PERSONA_FILE, content, 'utf-8')
       return c.json({ ok: true })
     } catch (err) {
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to update persona' }, 500)
     }
   })
 

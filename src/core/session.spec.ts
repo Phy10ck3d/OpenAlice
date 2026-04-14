@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { toModelMessages, toTextHistory, toChatHistory, SessionStore, MemorySessionStore, type SessionEntry, type ContentBlock } from './session.js'
+import { toModelMessages, toTextHistory, toChatHistory, toResponsesInput, SessionStore, MemorySessionStore, type SessionEntry, type ContentBlock } from './session.js'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -239,6 +239,350 @@ describe('toTextHistory', () => {
       userBlocks([{ type: 'text', text: '   ' }]),
     ])
     expect(history).toEqual([])
+  })
+})
+
+// ==================== toResponsesInput ====================
+
+describe('toResponsesInput', () => {
+  it('should return empty for empty input', () => {
+    expect(toResponsesInput([])).toEqual([])
+  })
+
+  it('should convert user text to Responses API user message', () => {
+    const items = toResponsesInput([userText('hello')])
+    expect(items).toEqual([{ role: 'user', content: 'hello' }])
+  })
+
+  it('should convert assistant text to Responses API assistant message', () => {
+    const items = toResponsesInput([assistantText('hi there')])
+    expect(items).toEqual([{ role: 'assistant', content: 'hi there' }])
+  })
+
+  it('should skip compact_boundary entries', () => {
+    const items = toResponsesInput([
+      userText('before'),
+      compactBoundary(),
+      assistantText('after'),
+    ])
+    expect(items).toHaveLength(2)
+    expect(items[0]).toEqual({ role: 'user', content: 'before' })
+    expect(items[1]).toEqual({ role: 'assistant', content: 'after' })
+  })
+
+  it('should convert assistant tool_use blocks to function_call items', () => {
+    const items = toResponsesInput([
+      assistantBlocks([
+        { type: 'tool_use', id: 'call-1', name: 'WeatherLookup', input: { city: 'NYC' } },
+      ]),
+      userBlocks([
+        { type: 'tool_result', tool_use_id: 'call-1', content: '72°F sunny' },
+      ]),
+    ])
+    expect(items).toHaveLength(2)
+    expect(items[0]).toEqual({
+      type: 'function_call',
+      call_id: 'call-1',
+      name: 'WeatherLookup',
+      arguments: JSON.stringify({ city: 'NYC' }),
+    })
+    expect(items[1]).toEqual({
+      type: 'function_call_output',
+      call_id: 'call-1',
+      output: '72°F sunny',
+    })
+  })
+
+  it('should convert user tool_result blocks to function_call_output items', () => {
+    const items = toResponsesInput([
+      // Provide a matching tool_use so the function_call is not orphaned
+      assistantBlocks([
+        { type: 'tool_use', id: 't1', name: 'Read', input: { path: '/tmp' } },
+      ]),
+      userBlocks([
+        { type: 'tool_result', tool_use_id: 't1', content: 'file contents here' },
+      ]),
+    ])
+    expect(items).toHaveLength(2)
+    expect(items[1]).toEqual({
+      type: 'function_call_output',
+      call_id: 't1',
+      output: 'file contents here',
+    })
+  })
+
+  it('should convert user content blocks with text to user messages', () => {
+    const items = toResponsesInput([
+      userBlocks([
+        { type: 'text', text: 'line 1' },
+        { type: 'text', text: 'line 2' },
+      ]),
+    ])
+    expect(items).toEqual([
+      { role: 'user', content: 'line 1' },
+      { role: 'user', content: 'line 2' },
+    ])
+  })
+
+  it('should handle mixed text and tool_result blocks in user entry', () => {
+    const items = toResponsesInput([
+      // Need a matching tool_use for the tool_result to survive sanitization
+      assistantBlocks([
+        { type: 'tool_use', id: 't1', name: 'Search', input: { q: 'test' } },
+      ]),
+      userBlocks([
+        { type: 'text', text: 'some context' },
+        { type: 'tool_result', tool_use_id: 't1', content: 'search result' },
+      ]),
+    ])
+    expect(items).toHaveLength(3)
+    expect(items[0]).toEqual({
+      type: 'function_call',
+      call_id: 't1',
+      name: 'Search',
+      arguments: JSON.stringify({ q: 'test' }),
+    })
+    expect(items[1]).toEqual({ role: 'user', content: 'some context' })
+    expect(items[2]).toEqual({
+      type: 'function_call_output',
+      call_id: 't1',
+      output: 'search result',
+    })
+  })
+
+  it('should handle mixed text and tool_use blocks in assistant entry', () => {
+    const items = toResponsesInput([
+      assistantBlocks([
+        { type: 'text', text: 'Let me check.' },
+        { type: 'tool_use', id: 'w1', name: 'WeatherLookup', input: { city: 'NYC' } },
+      ]),
+      userBlocks([
+        { type: 'tool_result', tool_use_id: 'w1', content: '72°F sunny' },
+      ]),
+    ])
+    expect(items).toHaveLength(3)
+    expect(items[0]).toEqual({ role: 'assistant', content: 'Let me check.' })
+    expect(items[1]).toEqual({
+      type: 'function_call',
+      call_id: 'w1',
+      name: 'WeatherLookup',
+      arguments: JSON.stringify({ city: 'NYC' }),
+    })
+    expect(items[2]).toEqual({
+      type: 'function_call_output',
+      call_id: 'w1',
+      output: '72°F sunny',
+    })
+  })
+
+  it('should serialize object input as JSON string for function_call arguments', () => {
+    const items = toResponsesInput([
+      assistantBlocks([
+        { type: 'tool_use', id: 'c1', name: 'Edit', input: { path: '/tmp/a.ts', content: 'hello' } },
+      ]),
+      userBlocks([
+        { type: 'tool_result', tool_use_id: 'c1', content: 'ok' },
+      ]),
+    ])
+    const fnCall = items[0] as { type: 'function_call'; arguments: string }
+    expect(fnCall.arguments).toBe(JSON.stringify({ path: '/tmp/a.ts', content: 'hello' }))
+    // Verify it's a valid JSON string
+    expect(JSON.parse(fnCall.arguments)).toEqual({ path: '/tmp/a.ts', content: 'hello' })
+  })
+
+  it('should pass through string input directly for function_call arguments', () => {
+    const items = toResponsesInput([
+      assistantBlocks([
+        { type: 'tool_use', id: 'c2', name: 'Bash', input: 'ls -la' as unknown },
+      ]),
+      userBlocks([
+        { type: 'tool_result', tool_use_id: 'c2', content: 'file list' },
+      ]),
+    ])
+    const fnCall = items[0] as { type: 'function_call'; arguments: string }
+    expect(fnCall.arguments).toBe('ls -la')
+  })
+
+  it('should handle a full conversation round-trip', () => {
+    const items = toResponsesInput([
+      userText('What is the weather?'),
+      assistantBlocks([
+        { type: 'text', text: 'Let me check.' },
+        { type: 'tool_use', id: 'w1', name: 'WeatherLookup', input: { city: 'NYC' } },
+      ]),
+      userBlocks([
+        { type: 'tool_result', tool_use_id: 'w1', content: '72°F sunny' },
+      ]),
+      assistantText('It is 72°F and sunny in NYC.'),
+    ])
+    expect(items).toHaveLength(5)
+    expect(items[0]).toEqual({ role: 'user', content: 'What is the weather?' })
+    expect(items[1]).toEqual({ role: 'assistant', content: 'Let me check.' })
+    expect(items[2]).toEqual({
+      type: 'function_call',
+      call_id: 'w1',
+      name: 'WeatherLookup',
+      arguments: JSON.stringify({ city: 'NYC' }),
+    })
+    expect(items[3]).toEqual({
+      type: 'function_call_output',
+      call_id: 'w1',
+      output: '72°F sunny',
+    })
+    expect(items[4]).toEqual({ role: 'assistant', content: 'It is 72°F and sunny in NYC.' })
+  })
+
+  it('should strip orphaned function_call items with no matching function_call_output', () => {
+    const items = toResponsesInput([
+      userText('do two things'),
+      assistantBlocks([
+        { type: 'tool_use', id: 't1', name: 'ToolA', input: {} },
+        { type: 'tool_use', id: 't2', name: 'ToolB', input: {} },
+      ]),
+      // Only t1 has a result — t2 is orphaned
+      userBlocks([
+        { type: 'tool_result', tool_use_id: 't1', content: 'result A' },
+      ]),
+      assistantText('done'),
+    ])
+    // t2 should be stripped; t1 + its output should remain
+    const fnCalls = items.filter((i) => 'type' in i && i.type === 'function_call')
+    expect(fnCalls).toHaveLength(1)
+    expect((fnCalls[0] as { call_id: string }).call_id).toBe('t1')
+    const fnOutputs = items.filter((i) => 'type' in i && i.type === 'function_call_output')
+    expect(fnOutputs).toHaveLength(1)
+  })
+
+  it('should strip all function_call items when no function_call_output exists', () => {
+    const items = toResponsesInput([
+      userText('hi'),
+      assistantBlocks([
+        { type: 'tool_use', id: 'orphan1', name: 'Missing', input: {} },
+      ]),
+      assistantText('recovered'),
+    ])
+    // Orphaned function_call should be removed entirely
+    expect(items).toHaveLength(2)
+    expect(items[0]).toEqual({ role: 'user', content: 'hi' })
+    expect(items[1]).toEqual({ role: 'assistant', content: 'recovered' })
+  })
+
+  it('should handle multiple tool calls in a single assistant entry', () => {
+    const items = toResponsesInput([
+      assistantBlocks([
+        { type: 'tool_use', id: 'a1', name: 'Read', input: { path: '/a' } },
+        { type: 'tool_use', id: 'a2', name: 'Read', input: { path: '/b' } },
+      ]),
+      userBlocks([
+        { type: 'tool_result', tool_use_id: 'a1', content: 'contents of a' },
+        { type: 'tool_result', tool_use_id: 'a2', content: 'contents of b' },
+      ]),
+    ])
+    expect(items).toHaveLength(4)
+    expect(items[0]).toEqual({
+      type: 'function_call',
+      call_id: 'a1',
+      name: 'Read',
+      arguments: JSON.stringify({ path: '/a' }),
+    })
+    expect(items[1]).toEqual({
+      type: 'function_call',
+      call_id: 'a2',
+      name: 'Read',
+      arguments: JSON.stringify({ path: '/b' }),
+    })
+    expect(items[2]).toEqual({
+      type: 'function_call_output',
+      call_id: 'a1',
+      output: 'contents of a',
+    })
+    expect(items[3]).toEqual({
+      type: 'function_call_output',
+      call_id: 'a2',
+      output: 'contents of b',
+    })
+  })
+
+  it('should ignore image blocks in assistant content', () => {
+    const items = toResponsesInput([
+      assistantBlocks([
+        { type: 'text', text: 'here is the chart' },
+        { type: 'image', url: 'http://example.com/chart.png' },
+      ]),
+    ])
+    // Image blocks are not mapped to any Responses API type
+    expect(items).toEqual([{ role: 'assistant', content: 'here is the chart' }])
+  })
+
+  it('should ignore image blocks in user content', () => {
+    const items = toResponsesInput([
+      userBlocks([
+        { type: 'text', text: 'look at this' },
+        { type: 'image', url: 'http://example.com/img.png' },
+      ]),
+    ])
+    // Only text blocks produce items
+    expect(items).toEqual([{ role: 'user', content: 'look at this' }])
+  })
+
+  it('should handle empty content blocks in assistant entry', () => {
+    const items = toResponsesInput([assistantBlocks([])])
+    expect(items).toEqual([])
+  })
+
+  it('should handle empty content blocks in user entry', () => {
+    const items = toResponsesInput([userBlocks([])])
+    expect(items).toEqual([])
+  })
+
+  it('should handle multi-round tool use conversation', () => {
+    const items = toResponsesInput([
+      userText('Analyze AAPL and MSFT'),
+      assistantBlocks([
+        { type: 'text', text: 'I will look up both stocks.' },
+        { type: 'tool_use', id: 'r1', name: 'StockLookup', input: { symbol: 'AAPL' } },
+      ]),
+      userBlocks([
+        { type: 'tool_result', tool_use_id: 'r1', content: 'AAPL: $195.50' },
+      ]),
+      assistantBlocks([
+        { type: 'tool_use', id: 'r2', name: 'StockLookup', input: { symbol: 'MSFT' } },
+      ]),
+      userBlocks([
+        { type: 'tool_result', tool_use_id: 'r2', content: 'MSFT: $415.20' },
+      ]),
+      assistantText('AAPL is at $195.50 and MSFT is at $415.20.'),
+    ])
+    expect(items).toHaveLength(7)
+    // User message
+    expect(items[0]).toEqual({ role: 'user', content: 'Analyze AAPL and MSFT' })
+    // First round
+    expect(items[1]).toEqual({ role: 'assistant', content: 'I will look up both stocks.' })
+    expect(items[2]).toEqual({
+      type: 'function_call',
+      call_id: 'r1',
+      name: 'StockLookup',
+      arguments: JSON.stringify({ symbol: 'AAPL' }),
+    })
+    expect(items[3]).toEqual({
+      type: 'function_call_output',
+      call_id: 'r1',
+      output: 'AAPL: $195.50',
+    })
+    // Second round
+    expect(items[4]).toEqual({
+      type: 'function_call',
+      call_id: 'r2',
+      name: 'StockLookup',
+      arguments: JSON.stringify({ symbol: 'MSFT' }),
+    })
+    expect(items[5]).toEqual({
+      type: 'function_call_output',
+      call_id: 'r2',
+      output: 'MSFT: $415.20',
+    })
+    // Final
+    expect(items[6]).toEqual({ role: 'assistant', content: 'AAPL is at $195.50 and MSFT is at $415.20.' })
   })
 })
 

@@ -29,7 +29,7 @@ export function createCronRoutes(ctx: EngineContext) {
       })
       return c.json({ id })
     } catch (err) {
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to create cron job' }, 500)
     }
   })
 
@@ -40,7 +40,7 @@ export function createCronRoutes(ctx: EngineContext) {
       await ctx.cronEngine.update(id, body)
       return c.json({ ok: true })
     } catch (err) {
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to update cron job' }, 500)
     }
   })
 
@@ -50,7 +50,7 @@ export function createCronRoutes(ctx: EngineContext) {
       await ctx.cronEngine.remove(id)
       return c.json({ ok: true })
     } catch (err) {
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to delete cron job' }, 500)
     }
   })
 
@@ -60,7 +60,7 @@ export function createCronRoutes(ctx: EngineContext) {
       await ctx.cronEngine.runNow(id)
       return c.json({ ok: true })
     } catch (err) {
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to run cron job' }, 500)
     }
   })
 

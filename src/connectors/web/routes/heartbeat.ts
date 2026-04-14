@@ -24,7 +24,7 @@ export function createHeartbeatRoutes(ctx: EngineContext) {
       await ctx.cronEngine.runNow(hbJob.id)
       return c.json({ ok: true })
     } catch (err) {
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to trigger heartbeat' }, 500)
     }
   })
 
@@ -34,7 +34,7 @@ export function createHeartbeatRoutes(ctx: EngineContext) {
       await ctx.heartbeat.setEnabled(body.enabled)
       return c.json({ enabled: ctx.heartbeat.isEnabled() })
     } catch (err) {
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to update heartbeat status' }, 500)
     }
   })
 
@@ -50,7 +50,7 @@ export function createHeartbeatRoutes(ctx: EngineContext) {
         } catch { /* default also missing */ }
         return c.json({ content: '', path: PROMPT_FILE })
       }
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to read prompt file' }, 500)
     }
   })
 
@@ -61,7 +61,7 @@ export function createHeartbeatRoutes(ctx: EngineContext) {
       await writeFile(PROMPT_FILE, content, 'utf-8')
       return c.json({ ok: true })
     } catch (err) {
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Failed to update prompt file' }, 500)
     }
   })
 

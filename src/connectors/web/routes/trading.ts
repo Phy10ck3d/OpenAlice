@@ -147,7 +147,7 @@ export function createTradingRoutes(ctx: EngineContext) {
       const result = await uta.reject(reason)
       return c.json(result)
     } catch (err) {
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Operation failed' }, 500)
     }
   })
 
@@ -160,7 +160,7 @@ export function createTradingRoutes(ctx: EngineContext) {
       const result = await uta.push()
       return c.json(result)
     } catch (err) {
-      return c.json({ error: String(err) }, 500)
+      return c.json({ error: 'Operation failed' }, 500)
     }
   })
 

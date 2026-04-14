@@ -142,6 +142,12 @@ export function createMediaRoutes() {
 
   app.get('/:date/:name', async (c) => {
     const { date, name } = c.req.param()
+
+    // Prevent path traversal: reject components containing ".." or path separators
+    if (/\.\./.test(date) || /\.\./.test(name) || /[/\\]/.test(date) || /[/\\]/.test(name)) {
+      return c.json({ error: 'Invalid path' }, 400)
+    }
+
     const filePath = resolveMediaPath(join(date, name))
 
     try {

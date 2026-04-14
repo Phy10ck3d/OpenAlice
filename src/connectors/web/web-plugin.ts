@@ -63,10 +63,20 @@ export class WebPlugin implements Plugin {
         return c.json({ error: 'Invalid JSON' }, 400)
       }
       console.error('web: unhandled error:', err)
-      return c.json({ error: err.message }, 500)
+      return c.json({ error: 'Internal server error' }, 500)
     })
 
-    app.use('/api/*', cors())
+    app.use('/api/*', cors({
+      origin: (origin) => {
+        // Allow requests from localhost / 127.0.0.1 on any port, and same-origin (no Origin header)
+        if (!origin) return origin  // same-origin or non-browser client
+        try {
+          const url = new URL(origin)
+          if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') return origin
+        } catch { /* invalid origin */ }
+        return null  // reject cross-origin from non-local hosts
+      },
+    }))
 
     // ==================== Mount route modules ====================
     app.route('/api/chat', createChatRoutes({ ctx, sessions, sseByChannel: this.sseByChannel }))
